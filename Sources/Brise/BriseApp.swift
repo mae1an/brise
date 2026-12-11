@@ -10,6 +10,8 @@ struct BriseApp: App {
         MenuBarExtra {
             PanelView()
                 .environment(monitor)
+                .onAppear { PanelFocus.panelOpened() }
+                .onDisappear { PanelFocus.panelClosed() }
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: monitor.fansForced ? "fan.fill" : monitor.lidClosedAwake ? "power.circle.fill" : "thermometer.medium")
@@ -83,5 +85,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             TouchBarController.shared.uninstall()
         }
         return .terminateNow
+    }
+}
+
+/// The menu bar panel opens without activating Brise, so the app behind it stayed active
+/// and kept receiving mouse movements (Blender highlighted rows under the Brise panel).
+/// Brise takes the focus while its panel is open and gives it back when it closes.
+@MainActor
+enum PanelFocus {
+    private static var previousApp: NSRunningApplication?
+
+    static func panelOpened() {
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            // Make the panel the key window so it, not the app behind, gets the mouse and keyboard.
+            NSApp.windows.first { $0.isVisible && $0.level.rawValue > NSWindow.Level.normal.rawValue && $0.canBecomeKey }?
+                .makeKeyAndOrderFront(nil)
+        }
+    }
+
+    static func panelClosed() {
+        // Only hand the focus back if the user didn't switch to another app themselves.
+        guard NSApp.isActive, let app = previousApp, !app.isTerminated else { return }
+        app.activate()
+        previousApp = nil
     }
 }
